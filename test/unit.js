@@ -7,4 +7,6 @@ a.equal(w.length,1);a.equal(w[0].t,1);a.equal(w[0].end,2);a.deepEqual(w[0].words
 a.equal(k.pickLyrics([{duration:300,syncedLyrics:'x',id:1},{duration:222,syncedLyrics:'x',id:2}],223).id,2);
 a.equal(k.pickLyrics([{duration:222,syncedLyrics:'x',id:1},{duration:223,syncedLyrics:'x',hasWordSync:true,id:2}],222).id,2);
 a.equal(k.pickLyrics([],1),null);a.equal(k.lineAt([{t:1},{t:3}],0),-1);a.equal(k.lineAt([{t:1},{t:3}],3),1);
+a.equal(k.sized('https://x/a=w400-h400-l90',24),'https://x/a=w24-h24-l90');a.equal(k.sized('https://i.ytimg.com/vi/abcdefghijk/hq720.jpg?a',24),'https://i.ytimg.com/vi/abcdefghijk/default.jpg');a.equal(k.sized('',24),'');
+a.deepEqual([0,5,20].map(k.seekStep),[10,20,40]);
 console.log('unit ok');
