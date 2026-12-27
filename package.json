@@ -1,0 +1,22 @@
+{
+  "name": "tizen-karaoke",
+  "appName": "Karaoke Music",
+  "version": "1.0.0",
+  "description": "Musica da YouTube con testi sincronizzati e modalita karaoke, per TV Samsung (TizenBrew).",
+  "packageType": "mods",
+  "websiteURL": "https://www.youtube.com/tv",
+  "main": "dist/userScript.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaFastForward",
+    "MediaRewind",
+    "MediaTrackNext",
+    "MediaTrackPrevious"
+  ],
+  "files": ["dist"],
+  "scripts": { "test": "node test/unit.js" },
+  "license": "MIT"
+}

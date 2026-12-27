@@ -1,0 +1,20 @@
+# Karaoke Music per TV Samsung (modulo TizenBrew)
+
+Musica da YouTube con testi sincronizzati, colorati parola per parola quando i tempi sono disponibili su LRCLIB.
+Progetto non ufficiale, non affiliato a Google o YouTube.
+
+## Installazione
+1. Il modulo è pubblicato nel repository GitHub `UFO-CECH/tizen-karaoke`.
+2. Sulla TV apri TizenBrew, vai nel gestore dei moduli e aggiungi un modulo GitHub: `UFO-CECH/tizen-karaoke`.
+3. Torna alla schermata principale e apri **Karaoke Music**.
+
+Se hai TizenTube come app autonoma ti serve anche TizenBrew: https://github.com/reisxd/TizenBrew/blob/main/docs/README.md
+
+## Comandi
+- Frecce e OK: navigazione. Indietro: torna all'elenco, la musica continua.
+- Base karaoke: cerca su YouTube una versione senza voce.
+- Ritarda / Anticipa testo: sposta il testo di 0,5 s; la correzione resta salvata per quel brano.
+- Account: mostra YouTube per accedere. Play/Pausa riporta all'app.
+
+## Test
+`npm test`
