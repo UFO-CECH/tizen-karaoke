@@ -9,4 +9,6 @@ a.equal(k.pickLyrics([{duration:222,syncedLyrics:'x',id:1},{duration:223,syncedL
 a.equal(k.pickLyrics([],1),null);a.equal(k.lineAt([{t:1},{t:3}],0),-1);a.equal(k.lineAt([{t:1},{t:3}],3),1);
 a.equal(k.sized('https://x/a=w400-h400-l90',24),'https://x/a=w24-h24-l90');a.equal(k.sized('https://i.ytimg.com/vi/abcdefghijk/hq720.jpg?a',24),'https://i.ytimg.com/vi/abcdefghijk/default.jpg');a.equal(k.sized('',24),'');
 a.deepEqual([0,5,20].map(k.seekStep),[10,20,40]);
+a.deepEqual(k.stripAds({adPlacements:[1],adSlots:[1],playerAds:[1],adBreakHeartbeatParams:'x',videoDetails:{a:1}}),{adPlacements:[],adSlots:[],playerAds:[],videoDetails:{a:1}});a.equal(k.stripAds(null),null);a.equal(k.stripAds('x'),'x');a.deepEqual(k.stripAds([1]),[1]);
+const L=[{text:'a'},{text:''},{text:'b'}];a.equal(k.stepLine(L,0,1),2);a.equal(k.stepLine(L,2,-1),0);a.equal(k.stepLine(L,2,1),2);a.equal(k.stepLine(L,1,0),1);
 console.log('unit ok');
