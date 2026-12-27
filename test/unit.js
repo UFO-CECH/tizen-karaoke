@@ -1,0 +1,10 @@
+const a=require('assert'),k=require('../dist/userScript.js');
+a.equal(k.cleanTitle('Azzurro (Official Video)'),'Azzurro');a.equal(k.cleanTitle('Hey (Jude)'),'Hey (Jude)');a.equal(k.cleanTitle('Brano feat. Tizio'),'Brano');
+a.equal(k.parseDur('3:43'),223);a.equal(k.parseDur('1:02:03'),3723);a.equal(k.parseDur('34 Mln'),0);
+a.deepEqual(k.parseLRC('[00:08.50] Ciao\n[00:02.00][00:10.00] Eco'),[{t:2,text:'Eco'},{t:8.5,text:'Ciao'},{t:10,text:'Eco'}]);
+const w=k.parseWordFile("version: '1.0'\nlines:\n- text: Cerco l'estate\n  start_ms: 1000\n  end_ms: 2000\n  words:\n  - text: 'Cerco '\n    start_ms: 1000\n  - text: 'l''estate'\n    start_ms: 1500\nplain: |\n  - text: no\n");
+a.equal(w.length,1);a.equal(w[0].t,1);a.equal(w[0].end,2);a.deepEqual(w[0].words.map(x=>[x.text,x.t]),[['Cerco ',1],["l'estate",1.5]]);
+a.equal(k.pickLyrics([{duration:300,syncedLyrics:'x',id:1},{duration:222,syncedLyrics:'x',id:2}],223).id,2);
+a.equal(k.pickLyrics([{duration:222,syncedLyrics:'x',id:1},{duration:223,syncedLyrics:'x',hasWordSync:true,id:2}],222).id,2);
+a.equal(k.pickLyrics([],1),null);a.equal(k.lineAt([{t:1},{t:3}],0),-1);a.equal(k.lineAt([{t:1},{t:3}],3),1);
+console.log('unit ok');
