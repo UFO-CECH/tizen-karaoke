@@ -13,10 +13,12 @@ Se hai TizenTube come app autonoma ti serve anche TizenBrew: https://github.com/
 ## Comandi
 - Frecce e OK: navigazione. Indietro: torna all'elenco, la musica continua.
 - Durante il brano, sinistra/destra: indietro/avanti di 10 s; tenendo premuto si va più veloci. Il salto parte da solo dopo mezzo secondo (OK: subito, Indietro: annulla).
+- Su/giù mentre scorre il testo: scegli una frase; OK porta il brano in quel punto. OK senza selezione mostra i comandi.
 - Base karaoke: cerca su YouTube una versione senza voce.
 - Mostra video / Mostra testo: alterna il video e il testo.
 - Ritarda / Anticipa testo: sposta il testo di 0,5 s; la correzione resta salvata per quel brano.
-- Account: mostra YouTube per accedere. Play/Pausa riporta all'app.
+- Account: mostra YouTube per accedere con il telefono. Indietro o Play/Pausa riporta all'app.
+- La pubblicità di YouTube viene tolta prima della riproduzione.
 
 ## Test
 `npm test`

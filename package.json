@@ -1,7 +1,7 @@
 {
   "name": "tizen-karaoke",
   "appName": "Karaoke Music",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Musica da YouTube con testi sincronizzati e modalita karaoke, per TV Samsung (TizenBrew).",
   "packageType": "mods",
   "websiteURL": "https://www.youtube.com/tv",
