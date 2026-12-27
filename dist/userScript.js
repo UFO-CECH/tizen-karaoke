@@ -134,14 +134,35 @@
     var m = /^(https:\/\/i\.ytimg\.com\/vi\/[\w-]{11})\//.exec(u || '');
     return m && n < 100 ? m[1] + '/default.jpg' : (u || '');
   }
+  // Toglie gli annunci dalle risposte di YouTube prima che il player li legga (stesso principio di TizenTube e uBlock Origin)
+  function stripAds(r) {
+    if (!r || typeof r !== 'object') return r;
+    if (r.adPlacements) r.adPlacements = [];
+    if (r.adSlots) r.adSlots = [];
+    if (r.playerAds) r.playerAds = [];
+    if (r.adBreakHeartbeatParams) delete r.adBreakHeartbeatParams;
+    if (r.playerResponse && typeof r.playerResponse === 'object') stripAds(r.playerResponse);
+    return r;
+  }
+  // Riga cantabile successiva o precedente (salta le pause strumentali)
+  function stepLine(lines, i, dir) {
+    if (!dir) return i;
+    for (var n = i + dir; n >= 0 && n < lines.length; n += dir) if (lines[n].text) return n;
+    return i;
+  }
   // Passo dell'avanzamento: cresce tenendo premuto il tasto
   function seekStep(streak) { return streak < 5 ? 10 : streak < 15 ? 20 : 40; }
 
-  var api = { cleanTitle: cleanTitle, parseDur: parseDur, parseLRC: parseLRC, parseWordFile: parseWordFile, pickLyrics: pickLyrics, lineAt: lineAt, parseShelves: parseShelves, sized: sized, seekStep: seekStep };
+  var api = { cleanTitle: cleanTitle, parseDur: parseDur, parseLRC: parseLRC, parseWordFile: parseWordFile, pickLyrics: pickLyrics, lineAt: lineAt, parseShelves: parseShelves, sized: sized, seekStep: seekStep, stripAds: stripAds, stepLine: stepLine };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
   // ---------- Avvio ----------
   if (window.top !== window || !/(^|\.)youtube\.com$/.test(location.hostname) || location.pathname.indexOf('/tv') !== 0) return;
+  var parse = JSON.parse;
+  if (!parse.__km) {
+    JSON.parse = function () { var v = parse.apply(this, arguments); try { return stripAds(v); } catch (e) { return v; } };
+    JSON.parse.__km = true;
+  }
   // Segnale nel DOM e non su window: vale anche tra contesti JS diversi della stessa pagina
   var rootEl = document.documentElement;
   if (!rootEl || rootEl.getAttribute('data-karaoke-music')) return;
@@ -160,8 +181,15 @@
     text: 'M4 5h16v2.200H4zM4 10.900h11v2.200H4zM4 16.800h14V19H4z'
   };
   var BAR = 1720;
-  var ui = {}, S = { screen: 'home', hidden: false, queue: [], qi: -1, lyrics: null, showLyrics: true, line: -1, stack: [], query: '', reqId: 0, retries: 0, scrub: null, streak: 0, ctl: true, keys: 0, n: 0 };
+  var ui = {}, S = { screen: 'home', hidden: false, queue: [], qi: -1, lyrics: null, showLyrics: true, line: -1, stack: [], query: '', reqId: 0, retries: 0, scrub: null, pick: null, streak: 0, ctl: true, keys: 0, n: 0 };
   var started = false;
+
+  // Dopo l'accesso YouTube allega un'autorizzazione alle sue richieste: qui si guarda solo se c'e', senza leggerla
+  var setHeader = XMLHttpRequest.prototype.setRequestHeader;
+  XMLHttpRequest.prototype.setRequestHeader = function (n) {
+    if (!S.auth && /^authorization$/i.test(n)) { S.auth = true; if (ui.tip) tip(); }
+    return setHeader.apply(this, arguments);
+  };
 
   function store(k, v) {
     try {
@@ -198,7 +226,7 @@
   function onKey(e) {
     var k = KEY[e.keyCode];
     if (S.hidden) {
-      if (k === 'toggle' || k === 'play' || k === 'pause') { stop(e); if (e.type === 'keydown') showApp(); }
+      if (k === 'toggle' || k === 'play' || k === 'pause' || k === 'back') { stop(e); if (e.type === 'keydown') showApp(); }
       return;
     }
     stop(e);
@@ -248,7 +276,7 @@
   }
   function playAt(i) {
     if (i < 0 || i >= S.queue.length) return;
-    S.qi = i; S.lyrics = null; S.line = -1; S.ended = false; S.badSince = 0; S.lyrFor = null; S.retries = 0; S.startedAt = Date.now(); S.moved = false; dropScrub();
+    S.qi = i; S.lyrics = null; S.line = -1; S.ended = false; S.badSince = 0; S.lyrFor = null; S.retries = 0; S.startedAt = Date.now(); S.moved = false; dropScrub(); S.pick = null; css(ui.hint, 'opacity', '0');
     var it = cur(), who = it.artist || it.sub;
     S.offset = (store('offsets') || {})[it.id] || 0;
     clear(ui.lines); ui.lineEls = [];
@@ -354,7 +382,7 @@
     // Posizioni lette una volta sola: le righe non cambiano dimensione, solo scala
     ui.lineEls.forEach(function (d) { d.__y = d.offsetTop + d.offsetHeight / 2; });
   }
-  function lineClass(i, k) { var d = ui.lineEls[i], c = 'km-line' + (i === k ? (d.__w.length ? ' km-on km-w' : ' km-on') : i < k ? ' km-past' : ''); if (d.className !== c) d.className = c; }
+  function lineClass(i, k) { var d = ui.lineEls[i], c = (i === S.pick ? 'km-pick ' : '') + 'km-line' + (i === k ? (d.__w.length ? ' km-on km-w' : ' km-on') : i < k ? ' km-past' : ''); if (d.className !== c) d.className = c; }
   function tickLyrics(on, t) {
     if (!on || !S.lyrics || !S.lyrics.lines) { put(ui.count, ''); return; }
     var L = S.lyrics.lines, k, i; t += S.offset; k = lineAt(L, t);
@@ -364,13 +392,28 @@
       var a = S.line < -1 ? 0 : Math.max(0, Math.min(k, S.line)), b = S.line < -1 ? L.length - 1 : Math.max(k, S.line);
       for (i = a; i <= b; i++) lineClass(i, k);
       S.line = k;
-      css(ui.lines, 'transform', 'translateY(' + -Math.round(ui.lineEls[Math.max(k, 0)].__y) + 'px)');
     }
+    css(ui.lines, 'transform', 'translateY(' + -Math.round(ui.lineEls[S.pick === null ? Math.max(k, 0) : S.pick].__y) + 'px)');
     if (k >= 0) ui.lineEls[k].__w.forEach(function (s, n) { var c = L[k].words[n].t <= t ? 'km-sung' : ''; if (s.className !== c) s.className = c; });
     // Conto alla rovescia prima dell'attacco o dopo una pausa lunga
     var nx = L[k + 1], wait = nx ? nx.t - t : 0;
     var gapStart = k < 0 ? 0 : (L[k].end || (L[k].text ? nx && nx.t - L[k].t > 10 ? L[k].t + 6 : 1e9 : L[k].t));
-    put(ui.count, nx && wait > 0 && wait <= 4 && t >= gapStart && nx.t - gapStart > 4 ? new Array(Math.ceil(wait) + 1).join('\u25cf ') : '');
+    put(ui.count, S.pick === null && nx && wait > 0 && wait <= 4 && t >= gapStart && nx.t - gapStart > 4 ? new Array(Math.ceil(wait) + 1).join('\u25cf ') : '');
+  }
+
+  // Scelta di una frase con su/giu, come nell'app YT Music: OK porta il brano in quel punto
+  function setPick(n) {
+    var old = S.pick; S.pick = n;
+    if (old !== null && ui.lineEls[old]) lineClass(old, S.line);
+    if (n !== null) lineClass(n, S.line);
+    css(ui.hint, 'opacity', n === null ? '0' : '1');
+    tick();
+  }
+  function canPick() { return !!(S.lyrics && S.lyrics.lines && S.showLyrics && cur() && !cur().karaoke && !isAd()); }
+  function startPick(dir) { showCtl(false); setPick(stepLine(S.lyrics.lines, Math.max(S.line, 0), S.line < 0 ? 0 : dir)); }
+  function jumpToLine() {
+    var t = Math.max(0, S.lyrics.lines[S.pick].t - S.offset + 0.05);
+    S.pick = null; css(ui.hint, 'opacity', '0'); S.line = -2; S.scrub = t; S.sent = 0; S.jump = true; commit(); call('playVideo'); tick();
   }
 
   function tick() {
@@ -389,7 +432,8 @@
       var stage = S.showLyrics && !it.karaoke && !ad;
       vis(ui.ad, ad); vis(ui.stage, stage); vis(ui.cInfo, !stage);
       tickLyrics(stage, t);
-      showCtl(!playing || S.scrub !== null || now - S.lastKey < 4500);
+      if (S.pick !== null && now - S.lastKey > 6000) setPick(null);
+      showCtl(S.pick === null && (!playing || !S.jump && (S.scrub !== null || now - S.lastKey < 4500)));
       if (S.ctl) {
         var x = d ? Math.round(Math.min(1, t / d) * BAR) : 0;
         css(ui.fill, 'transform', 'scaleX(' + x / BAR + ')'); css(ui.knob, 'transform', 'translateX(' + x + 'px)');
@@ -507,8 +551,19 @@
       return out;
     });
   }
-  function hideApp() { toast('Accedi, poi premi Play/Pausa per tornare qui'); setTimeout(function () { S.hidden = true; rootEl.classList.remove('km-app'); vis(ui.root, false); vis(ui.video, false); call('pauseVideo'); }, 2500); }
-  function showApp() { S.hidden = false; rootEl.classList.add('km-app'); vis(ui.root, true); vis(ui.video, true); }
+  // Accesso: si mostra YouTube. Il segno in sessionStorage serve perche' dopo l'accesso YouTube ricarica la pagina e puo' chiedere quale account usare
+  function loginFlag(v) { try { if (v === undefined) return sessionStorage.getItem('kmusic.login'); if (v) sessionStorage.setItem('kmusic.login', '1'); else sessionStorage.removeItem('kmusic.login'); } catch (e) {} }
+  function tip() { put(ui.tip, S.auth ? 'Accesso effettuato \u2022 Indietro: torna a Karaoke' : 'Accedi con il telefono \u2022 Indietro: torna a Karaoke'); vis(ui.tip, S.hidden); }
+  function hideApp() {
+    S.hidden = true; loginFlag(true); call('pauseVideo');
+    rootEl.classList.remove('km-app'); vis(ui.root, false); vis(ui.video, false); tip();
+    // Nascosto, YouTube aveva perso la selezione: gliela ridiamo
+    var y = document.querySelectorAll('.zylon-focus'); if (y.length) y[y.length - 1].focus();
+  }
+  function showApp() {
+    S.hidden = false; loginFlag(false); rootEl.classList.add('km-app'); vis(ui.root, true); vis(ui.video, true); vis(ui.tip, false);
+    if (!S.last) home();
+  }
   function exit() { try { tizen.application.getCurrentApplication().exit(); } catch (e) { window.close(); } }
 
   // ---------- Telecomando ----------
@@ -563,6 +618,7 @@
     if (!f || !document.contains(f) || !visible(f)) { focus(S.screen === 'player' ? ui.playBtn : firstItem() || side()); return; }
     if (S.screen === 'player') {
       if (f === ui.seek && (dir === 'left' || dir === 'right')) return scrub(dir === 'left' ? -1 : 1);
+      if (dir === 'up' && f === ui.seek && canPick()) return startPick(0);
       to = dir === 'up' ? (f === ui.seek ? null : ui.seek) : dir === 'down' ? (f === ui.seek ? ui.playBtn : null) : nearest(dir, ui.ctl.querySelectorAll('.km-f'));
     } else if (f.parentNode.parentNode && f.parentNode.parentNode.__row === f.parentNode) to = moveItem(dir);
     else if (ui.mini.contains(f)) to = dir === 'up' ? toContent() || side() : nearest(dir, ui.mini.querySelectorAll('.km-f')) || (dir === 'left' ? ui.nav.querySelector('.km-cur') : null);
@@ -577,7 +633,13 @@
   }
   function handle(k) {
     var wasHidden = S.screen === 'player' && !S.ctl;
-    S.lastKey = Date.now();
+    S.lastKey = Date.now(); S.jump = false;
+    if (S.pick !== null) {
+      if (k === 'up' || k === 'down') return setPick(stepLine(S.lyrics.lines, S.pick, k === 'up' ? -1 : 1));
+      if (k === 'ok') return jumpToLine();
+      setPick(null);
+      if (k === 'back') { S.lastKey = 0; tick(); return; }
+    } else if (wasHidden && (k === 'up' || k === 'down') && canPick()) return startPick(k === 'up' ? -1 : 1);
     if (S.screen === 'player') showCtl(true);
     if (k === 'toggle') return toggle();
     if (k === 'play') return call('playVideo');
@@ -623,6 +685,7 @@
     '#km-video .html5-video-container{position:absolute!important;width:100%!important;height:100%!important}' +
     '#km-video video{position:absolute!important;left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:contain}' +
     '#km{position:fixed;left:0;top:0;width:1920px;height:1080px;z-index:99999;transform-origin:0 0;color:#fff;font-family:"SamsungOne","Tizen Sans",Roboto,Arial,sans-serif;font-size:28px;overflow:hidden}' +
+    '#km-tip{display:none;position:fixed;top:2vh;left:25vw;width:50vw;z-index:99999;text-align:center;padding:1vw;border-radius:3vw;background:#fff;color:#030303;font:bold 1.4vw SamsungOne,Roboto,Arial,sans-serif}' +
     '#km *{box-sizing:border-box}.km-abs,.km-browse,.km-player{position:absolute;left:0;top:0;width:1920px;height:1080px}' +
     '.km-ic{width:36px;height:36px;fill:currentColor;vertical-align:middle}.km-ic+span{margin-left:16px}.km-btn span,.km-navi span{vertical-align:middle}' +
     '.km-browse{background:#030303}.km-nav{position:absolute;left:0;top:0;width:280px;height:1080px;padding:150px 20px 0;border-right:1px solid #1c1c1c}' +
@@ -643,10 +706,14 @@
     '.km-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}.km-fill{height:6px;background:#ff2d55;transform:scaleX(0);transform-origin:0 0}.km-mini .km-bar{height:4px;border-radius:0}' +
     '.km-player{display:none}.km-stage{background:#030303}.km-amb{background:#111 center/100% 100% no-repeat;opacity:.3}' +
     '.km-info{position:absolute;left:100px;top:170px;width:480px}.km-cover{width:480px;height:480px;border-radius:18px;margin-bottom:32px}.km-pt{font-size:42px;line-height:1.2;font-weight:bold;max-height:100px;overflow:hidden}.km-info .km-s,.km-cinfo .km-s{font-size:30px;color:rgba(255,255,255,.7)}' +
-    '.km-lyr{position:absolute;left:680px;top:0;width:1240px;height:1080px;overflow:hidden}.km-lines{position:absolute;left:0;top:430px;width:1040px;transition:transform .4s cubic-bezier(.2,.7,.2,1)}' +
-    '.km-line{font-size:52px;line-height:1.25;font-weight:bold;padding:17px 0;white-space:pre-wrap;opacity:.42;transform-origin:0 50%;transition:opacity .3s,transform .3s}.km-past{opacity:.2}.km-on{opacity:1;transform:scale(1.14)}' +
+    '.km-lyr{position:absolute;left:620px;top:0;width:1300px;height:1080px;overflow:hidden}.km-lines{position:absolute;left:60px;top:430px;width:1040px;transition:transform .4s cubic-bezier(.2,.7,.2,1)}' +
+    '.km-line{position:relative;z-index:0;font-size:52px;line-height:1.25;font-weight:bold;padding:17px 0;white-space:pre-wrap;opacity:.42;transform-origin:0 50%;transition:opacity .3s,transform .3s}.km-past{opacity:.2}.km-on{opacity:1;transform:scale(1.14)}' +
+    // Alone solo sulla riga cantata: si ridisegna una riga, non lo schermo
+    '.km-on,.km-w .km-sung{text-shadow:0 0 16px rgba(255,255,255,.75),0 0 46px rgba(255,120,160,.8)}.km-w{text-shadow:none}' +
+    '.km-pick{opacity:1;color:#030303}.km-pick:before{content:"";position:absolute;left:-26px;top:4px;right:-26px;bottom:4px;border-radius:22px;background:#fff;z-index:-1}.km-pick,.km-pick span{text-shadow:none!important;color:#030303!important}' +
+    '.km-hint{position:absolute;left:680px;bottom:44px;padding:14px 28px;border-radius:30px;background:rgba(0,0,0,.75);opacity:0;transition:opacity .2s}' +
     '.km-w span{color:rgba(255,255,255,.45)}.km-w .km-sung{color:#fff}' +
-    '.km-msg{position:absolute;left:0;top:380px;width:1100px;font-size:42px;line-height:1.35;font-weight:bold;color:rgba(255,255,255,.7)}.km-count{position:absolute;left:0;top:330px;font-size:36px;color:#ff2d55}' +
+    '.km-msg{position:absolute;left:60px;top:380px;width:1100px;font-size:42px;line-height:1.35;font-weight:bold;color:rgba(255,255,255,.7)}.km-count{position:absolute;left:60px;top:330px;font-size:36px;color:#ff2d55}' +
     '.km-ctl{position:absolute;left:0;bottom:0;width:1920px;padding:130px 100px 34px;background:linear-gradient(transparent,rgba(0,0,0,.95) 42%);transition:opacity .25s}.km-cinfo{margin-bottom:26px}' +
     '.km-seek{position:relative;height:34px;padding-top:14px;width:1720px}.km-seek.km-focus{background:none!important;color:#fff!important}.km-knob{position:absolute;left:-13px;top:4px;width:26px;height:26px;border-radius:13px;background:#ff2d55}' +
     '.km-seek.km-focus .km-bar{background:rgba(255,255,255,.45)}.km-seek.km-focus .km-knob{background:#fff;box-shadow:0 0 0 8px rgba(255,255,255,.25)}.km-bubble{position:absolute;left:-52px;top:-68px;width:130px;height:52px;line-height:52px;border-radius:26px;text-align:center;font-weight:bold;background:#fff;color:#030303;opacity:0}' +
@@ -663,6 +730,7 @@
     var g = ui.stage = el('div', 'km-abs km-stage', null, p); ui.amb = el('div', 'km-abs km-amb', null, g);
     var inf = el('div', 'km-info', null, g); ui.cover = el('div', 'km-img km-cover', null, inf); ui.pTitle = el('div', 'km-pt', '', inf); ui.pArtist = el('div', 'km-s', '', inf);
     var ly = el('div', 'km-lyr', null, g); ui.lines = el('div', 'km-lines', null, ly); ui.msg = el('div', 'km-msg', null, ly); ui.count = el('div', 'km-count', null, ly);
+    ui.hint = el('div', 'km-hint', 'OK: vai a questa frase \u2022 Indietro: annulla', g);
     ui.ad = el('div', 'km-ad', 'Pubblicit\u00e0: il brano parte subito dopo', p);
     var c = ui.ctl = el('div', 'km-ctl', null, p);
     ui.cInfo = el('div', 'km-cinfo', null, c); ui.cTitle = el('div', 'km-t km-pt', '', ui.cInfo); ui.cArtist = el('div', 'km-s', '', ui.cInfo);
@@ -695,12 +763,13 @@
       if (n === ui.seek) { var q = n.getBoundingClientRect(), d = call('getDuration') || 0; if (d && !isAd()) { S.scrub = Math.max(0, Math.min(d - 2, (e.clientX - q.left) / q.width * d)); S.sent = 0; commit(); } return; }
       n.__ok();
     });
+    ui.tip = el('div', '', '', document.body); ui.tip.id = 'km-tip';
     var size = function () { r.style.transform = 'scale(' + window.innerWidth / 1920 + ')'; };
     size(); window.addEventListener('resize', size);
   }
   function boot() {
     if (!document.body) { setTimeout(boot, 50); return; }
-    build(); started = true; home(); setInterval(tick, 100);
+    build(); started = true; if (loginFlag()) hideApp(); else home(); setInterval(tick, 100);
   }
   boot();
 })();
